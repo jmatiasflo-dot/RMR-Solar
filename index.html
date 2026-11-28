@@ -5,189 +5,196 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RMR Solar</title>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 <style>
 *{box-sizing:border-box}
-body{font-family:Arial,sans-serif;background:#f0f2f5;margin:0;color:#222}
-header{background:#b71920;color:white;padding:24px;text-align:center}
+body{font-family:Arial,sans-serif;background:#f1f3f5;margin:0;color:#222}
+header{background:#b71920;color:white;padding:22px;text-align:center}
 header h1{margin:0}
 main{max-width:650px;margin:auto;padding:16px}
 section{background:white;padding:20px;border-radius:14px;margin-bottom:16px;box-shadow:0 2px 8px #0001}
-input,select,button{width:100%;padding:13px;margin:7px 0;border-radius:8px;font-size:16px}
+input,select,button{width:100%;padding:14px;margin:8px 0;font-size:16px;border-radius:8px}
 input,select{border:1px solid #ccc}
-button{background:#b71920;color:white;border:0;cursor:pointer}
-h2{font-size:19px}
-.valor{font-size:30px;font-weight:bold;color:#218548}
-.barra{background:#e6b744;height:20px;border-radius:12px;overflow:hidden}
-#progreso{background:#218548;height:100%;width:0}
-.registro{border-bottom:1px solid #ddd;padding:12px 0}
+button{background:#b71920;color:white;border:0;font-weight:bold}
+button:disabled{opacity:.5}
+.valor{font-size:34px;font-weight:bold;margin:10px 0}
+.solar{color:#df9200}
+.casa{color:#1769aa}
+.verde{color:#218739}
+.barra{height:24px;background:#ddd;border-radius:12px;overflow:hidden}
+#progreso{height:100%;background:#218739;width:0%}
+img{max-width:100%;border-radius:10px}
+pre{white-space:pre-wrap;font-size:12px}
 footer{text-align:center;color:#777;padding:20px}
 </style>
 </head>
 <body>
+
 <header>
-<h1>☀ RMR SOLAR</h1>
-<p>Gestión de energía solar</p>
+<h1>RMR SOLAR</h1>
+<p>Monitoreo de energía solar</p>
 </header>
+
 <main>
 <section>
-<h2>Mis clientes</h2>
-<select id="clientes" onchange="mostrar()"></select>
-<input id="nombre" placeholder="Nombre del nuevo cliente">
-<button onclick="agregar()">+ Agregar cliente</button>
+<label>Seleccionar cliente</label>
+<select id="cliente"></select>
+<button onclick="agregarCliente()">+ Agregar cliente</button>
 </section>
+
 <section>
-<h2>Datos de la instalación</h2>
-<label>Cantidad de paneles</label>
-<input id="paneles" type="number" min="0">
-<label>Potencia por panel (W)</label>
-<input id="potencia" type="number" min="0">
-<label>Inversor</label>
-<input id="inversor" placeholder="Modelo DEYE">
-<label>Baterías</label>
-<input id="baterias" placeholder="Cantidad y capacidad">
-<button onclick="guardar()">Guardar instalación</button>
+<h3>Adjuntar captura de DEYE</h3>
+<input type="file" id="foto" accept="image/*">
+<img id="vista">
+<button id="analizar" onclick="leerImagen()">Analizar imagen automáticamente</button>
+<p id="estado"></p>
 </section>
+
 <section>
-<h2>Análisis energético</h2>
-<label>📷 Captura de DEYE Cloud</label>
-<input id="foto" type="file" accept="image/*">
-<img id="vista" alt="Captura seleccionada" style="display:none;width:100%;border-radius:8px">
-<button id="leer" onclick="leerFoto()">Analizar captura automáticamente</button>
-<p id="estado" role="status"></p>
-<div id="opciones"></div>
-<label>☀ Generación solar (W)</label>
-<input id="solar" type="number" min="0" placeholder="Ej: 8500">
-<label>🏠 Consumo vivienda (W)</label>
-<input id="consumo" type="number" min="0" placeholder="Ej: 3200">
-<button onclick="calcular()">Calcular porcentajes</button>
-<p>Consumo respecto a la generación</p>
-<div class="valor" id="porcentaje">--</div>
+<h3>☀️ Generación de paneles</h3>
+<div class="valor solar" id="solarValor">0 W</div>
+<input type="number" id="solar" placeholder="Generación en watts" min="0" oninput="calcular()">
+
+<h3>🏠 Consumo de la casa</h3>
+<div class="valor casa" id="casaValor">0 W</div>
+<input type="number" id="casa" placeholder="Consumo en watts" min="0" oninput="calcular()">
+</section>
+
+<section>
+<h3>Consumo respecto a la generación</h3>
+<div class="valor verde" id="porcentaje">—</div>
 <div class="barra"><div id="progreso"></div></div>
-<p id="resultado"></p>
-<button onclick="registrar()">Guardar medición</button>
+
+<h3>Excedente solar teórico</h3>
+<div class="valor verde" id="excedente">0 W</div>
+<p id="restante"></p>
+<p id="deficit"></p>
 </section>
+
 <section>
-<h2>Historial de mediciones</h2>
-<div id="historial"></div>
+<details>
+<summary>Texto detectado en la imagen</summary>
+<pre id="texto"></pre>
+</details>
 </section>
 </main>
-<footer>RMR SISTEMAS · Energía Solar</footer>
-<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
-<script>
-const $=id=>document.getElementById(id);
-let datos=JSON.parse(localStorage.getItem("rmrSolar")||"null")||[
-{nombre:"Campo La Juliana",paneles:7,potencia:650,inversor:"DEYE",baterias:"",historial:[]},
-{nombre:"Villa Sena",historial:[]}
-];
-function persistir(){
-localStorage.setItem("rmrSolar",JSON.stringify(datos));
-}
-function actualizar(i=0){
-$("clientes").replaceChildren();
-datos.forEach((c,n)=>{
-let o=document.createElement("option");
-o.value=n;
-o.textContent=c.nombre;
-$("clientes").appendChild(o);
-});
-$("clientes").value=i;
-mostrar();
-}
-function cliente(){
-return datos[Number($("clientes").value)];
-}
-function agregar(){
-let nombre=$("nombre").value.trim();
-if(!nombre)return;
-datos.push({nombre,historial:[]});
-persistir();
-$("nombre").value="";
-actualizar(datos.length-1);
-}
-function mostrar(){
- revision++; $("foto").value=""; $("vista").style.display="none"; $("estado").textContent=""; $("opciones").replaceChildren(); if(urlFoto){URL.revokeObjectURL(urlFoto);urlFoto=null;}
 
-let c=cliente();
-["paneles","potencia","inversor","baterias"].forEach(k=>$(k).value=c[k]??"");
-$("solar").value="";
-$("consumo").value="";
-$("porcentaje").textContent="--";
-$("resultado").textContent="";
-$("progreso").style.width="0%";
-$("historial").replaceChildren();
-c.historial.slice().reverse().forEach(r=>{
-let d=document.createElement("div");
-d.className="registro";
-d.textContent=r.fecha+" | Solar: "+r.s+" W | Consumo: "+r.h+" W | "+r.p.toFixed(2)+"%";
-$("historial").appendChild(d);
+<footer>RMR Sistemas | Energía Solar</footer>
+
+<script>
+const el = id => document.getElementById(id);
+
+let clientes;
+try {
+clientes = JSON.parse(localStorage.getItem("rmrClientes")) || ["La Juliana","Villa Sena"];
+} catch(e) {
+clientes = ["La Juliana","Villa Sena"];
+}
+
+function cargarClientes(){
+el("cliente").innerHTML="";
+clientes.forEach(nombre=>{
+const opcion=document.createElement("option");
+opcion.value=nombre;
+opcion.textContent=nombre;
+el("cliente").appendChild(opcion);
 });
 }
-function guardar(){
-let c=cliente();
-["paneles","potencia","inversor","baterias"].forEach(k=>c[k]=$(k).value);
-persistir();
-alert("Instalación guardada");
+
+function agregarCliente(){
+const nombre=prompt("Nombre del nuevo cliente:");
+if(nombre && nombre.trim()){
+const n=nombre.trim();
+if(!clientes.includes(n)) clientes.push(n);
+localStorage.setItem("rmrClientes",JSON.stringify(clientes));
+cargarClientes();
+el("cliente").value=n;
 }
-let revision=0;
-let urlFoto;
-$("foto").addEventListener("change",()=>{
- revision++; if(urlFoto) URL.revokeObjectURL(urlFoto);
- const f=$("foto").files[0]; $("vista").style.display=f?"block":"none";
- if(f){urlFoto=URL.createObjectURL(f);$("vista").src=urlFoto;}
- $("estado").textContent=""; $("opciones").replaceChildren(); $("solar").value=""; $("consumo").value="";
- $("porcentaje").textContent="--"; $("resultado").textContent=""; $("progreso").style.width="0%";
+}
+
+cargarClientes();
+
+el("foto").addEventListener("change",()=>{
+const archivo=el("foto").files[0];
+if(archivo){
+el("vista").src=URL.createObjectURL(archivo);
+el("estado").textContent="Imagen lista para analizar";
+el("solar").value="";
+el("casa").value="";
+calcular();
+}
 });
-async function leerFoto(){
- const f=$("foto").files[0]; if(!f){alert("Seleccioná una captura primero");return;}
- const turno=++revision; $("leer").disabled=true; $("opciones").replaceChildren();
- $("solar").value="";$("consumo").value=""; $("porcentaje").textContent="--"; $("resultado").textContent=""; $("progreso").style.width="0%";
- let worker;
- try{
- $("estado").textContent="Preparando lector de imágenes…";
- worker=await Tesseract.createWorker("spa+eng",1,{logger:m=>{if(turno===revision&&m.status==="recognizing text") $("estado").textContent="Leyendo imagen: "+Math.round(m.progress*100)+"%";}});
- const {data}=await worker.recognize(f); if(turno!==revision)return;
- const txt=data.text;
- const rx=/(-?\d+(?:[.,]\d+)?)\s*(k\s*w|w)\b/gi;
- const candidatos=[...txt.matchAll(rx)].map(m=>({w:Number(m[1].replace(",","."))*(/^k/i.test(m[2])?1000:1),pos:m.index,end:m.index+m[0].length})).filter(x=>Number.isFinite(x.w)&&x.w>=0);
- const valores=[...new Set(candidatos.map(x=>x.w))];
- function detectar(patron){
- const hallados=[];
- for(const linea of txt.split(/\n/)){if(!patron.test(linea))continue; const ms=[...linea.matchAll(/(-?\d+(?:[.,]\d+)?)\s*(k\s*w|w)\b/gi)]; if(ms.length===1)hallados.push(Number(ms[0][1].replace(",","."))*(/^k/i.test(ms[0][2])?1000:1));}
- return hallados.length===1&&hallados[0]>=0?hallados[0]:null;
- }
- const s=detectar(/solar|fotovolta|\bpv\b|paneles/i), h=detectar(/consumo|carga|load|vivienda|casa/i);
- function elegir(id,titulo,valor){const label=document.createElement("label");label.textContent=titulo;const sel=document.createElement("select");sel.add(new Option("Seleccionar valor detectado", ""));for(const v of valores)sel.add(new Option(v+" W",String(v)));if(valor!==null&&valores.includes(valor)){sel.value=String(valor);$(id).value=valor;}sel.onchange=()=>{$(id).value=sel.value;if($("solar").value&&$("consumo").value&&Number($("solar").value)>0)calcular();};$("opciones").append(label,sel);}
- if(!valores.length){$("estado").textContent="No se detectaron valores en W o kW. Probá una captura más nítida.";return;}
- elegir("solar","Generación detectada",s);elegir("consumo","Consumo detectado",h);
- $("estado").textContent=s!==null&&h!==null?"Valores sugeridos. Verificá que coincidan con la captura antes de guardar.":"Elegí los valores correspondientes entre los números detectados; no hace falta escribirlos.";
- if(s>0&&h!==null)calcular();
- }catch(e){if(turno===revision)$("estado").textContent="No se pudo leer la imagen. Verificá la conexión a internet y volvé a intentar.";}
- finally{if(worker)await worker.terminate().catch(()=>{});$("leer").disabled=false;}
-}
+
 function calcular(){
-let s=Number($("solar").value);
-let h=Number($("consumo").value);
-if(!$("solar").value||!$("consumo").value||s<=0||h<0){
-alert("Ingresá valores válidos. La generación debe ser mayor a cero.");
-return null;
+const s=Math.max(0,Number(el("solar").value)||0);
+const c=Math.max(0,Number(el("casa").value)||0);
+const p=s>0?c/s*100:0;
+const excedente=Math.max(0,s-c);
+
+el("solarValor").textContent=s.toLocaleString("es-AR")+" W";
+el("casaValor").textContent=c.toLocaleString("es-AR")+" W";
+el("porcentaje").textContent=s>0?p.toFixed(1)+" %":"—";
+el("progreso").style.width=Math.min(p,100)+"%";
+el("excedente").textContent=excedente.toLocaleString("es-AR")+" W";
+el("restante").textContent=s>0?"Excedente: "+(excedente/s*100).toFixed(1)+" %":"";
+el("deficit").textContent=c>s?"Consumo superior a generación: "+(c-s).toLocaleString("es-AR")+" W":"";
 }
-let p=h/s*100;
-$("porcentaje").textContent=p.toFixed(2)+"%";
-$("progreso").style.width=Math.min(p,100)+"%";
-$("resultado").textContent=s>=h?
-"Excedente teórico: "+(s-h).toFixed(0)+" W ("+(100-p).toFixed(2)+"%)":
-"Demanda superior a la generación: "+(h-s).toFixed(0)+" W";
-return {s,h,p};
+
+function buscarValor(texto,etiquetas){
+const patron=new RegExp(
+"(?:^|\\n)\\s*(?:"+etiquetas+")\\s*[:=]?\\s*([0-9]+(?:[.,][0-9]+)?)\\s*(kW|W)\\b","im"
+);
+const m=texto.match(patron);
+if(!m)return null;
+let valor=parseFloat(m[1].replace(",","."));
+if(m[2].toLowerCase()==="kw")valor*=1000;
+return Math.round(valor);
 }
-function registrar(){
-let r=calcular();
-if(!r)return;
-cliente().historial.push({...r,fecha:new Date().toLocaleString("es-AR")});
-persistir();
-mostrar();
-alert("Medición guardada");
+
+async function leerImagen(){
+const archivo=el("foto").files[0];
+if(!archivo){
+alert("Primero adjuntá una captura de DEYE");
+return;
 }
-actualizar();
+
+el("analizar").disabled=true;
+el("solar").value="";
+el("casa").value="";
+calcular();
+
+try{
+el("estado").textContent="Analizando imagen...";
+const resultado=await Tesseract.recognize(archivo,"eng+spa",{
+logger:m=>{
+if(m.status==="recognizing text"){
+el("estado").textContent="Leyendo imagen: "+Math.round(m.progress*100)+"%";
+}
+}
+});
+
+const texto=resultado.data.text;
+el("texto").textContent=texto;
+
+const solar=buscarValor(texto,"PV|Solar|Paneles|Generaci[oó]n|Fotovoltaica");
+const casa=buscarValor(texto,"Load|Consumo|Carga|Casa|Home");
+
+if(solar!==null)el("solar").value=solar;
+if(casa!==null)el("casa").value=casa;
+
+calcular();
+
+if(solar!==null && casa!==null){
+el("estado").textContent="Valores detectados. Verificá que coincidan con la captura.";
+}else{
+el("estado").textContent="No se pudieron identificar todos los valores. Revisá el texto detectado.";
+}
+}catch(e){
+el("estado").textContent="Error al leer la imagen. Verificá la conexión a Internet.";
+}finally{
+el("analizar").disabled=false;
+}
+}
 </script>
 </body>
 </html>
