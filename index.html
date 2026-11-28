@@ -49,6 +49,12 @@ footer{text-align:center;color:#777;padding:20px}
 </section>
 <section>
 <h2>Análisis energético</h2>
+<label>📷 Captura de DEYE Cloud</label>
+<input id="foto" type="file" accept="image/*">
+<img id="vista" alt="Captura seleccionada" style="display:none;width:100%;border-radius:8px">
+<button id="leer" onclick="leerFoto()">Analizar captura automáticamente</button>
+<p id="estado" role="status"></p>
+<div id="opciones"></div>
 <label>☀ Generación solar (W)</label>
 <input id="solar" type="number" min="0" placeholder="Ej: 8500">
 <label>🏠 Consumo vivienda (W)</label>
@@ -66,6 +72,7 @@ footer{text-align:center;color:#777;padding:20px}
 </section>
 </main>
 <footer>RMR SISTEMAS · Energía Solar</footer>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 let datos=JSON.parse(localStorage.getItem("rmrSolar")||"null")||[
@@ -98,6 +105,8 @@ $("nombre").value="";
 actualizar(datos.length-1);
 }
 function mostrar(){
+ revision++; $("foto").value=""; $("vista").style.display="none"; $("estado").textContent=""; $("opciones").replaceChildren(); if(urlFoto){URL.revokeObjectURL(urlFoto);urlFoto=null;}
+
 let c=cliente();
 ["paneles","potencia","inversor","baterias"].forEach(k=>$(k).value=c[k]??"");
 $("solar").value="";
@@ -118,6 +127,42 @@ let c=cliente();
 ["paneles","potencia","inversor","baterias"].forEach(k=>c[k]=$(k).value);
 persistir();
 alert("Instalación guardada");
+}
+let revision=0;
+let urlFoto;
+$("foto").addEventListener("change",()=>{
+ revision++; if(urlFoto) URL.revokeObjectURL(urlFoto);
+ const f=$("foto").files[0]; $("vista").style.display=f?"block":"none";
+ if(f){urlFoto=URL.createObjectURL(f);$("vista").src=urlFoto;}
+ $("estado").textContent=""; $("opciones").replaceChildren(); $("solar").value=""; $("consumo").value="";
+ $("porcentaje").textContent="--"; $("resultado").textContent=""; $("progreso").style.width="0%";
+});
+async function leerFoto(){
+ const f=$("foto").files[0]; if(!f){alert("Seleccioná una captura primero");return;}
+ const turno=++revision; $("leer").disabled=true; $("opciones").replaceChildren();
+ $("solar").value="";$("consumo").value=""; $("porcentaje").textContent="--"; $("resultado").textContent=""; $("progreso").style.width="0%";
+ let worker;
+ try{
+ $("estado").textContent="Preparando lector de imágenes…";
+ worker=await Tesseract.createWorker("spa+eng",1,{logger:m=>{if(turno===revision&&m.status==="recognizing text") $("estado").textContent="Leyendo imagen: "+Math.round(m.progress*100)+"%";}});
+ const {data}=await worker.recognize(f); if(turno!==revision)return;
+ const txt=data.text;
+ const rx=/(-?\d+(?:[.,]\d+)?)\s*(k\s*w|w)\b/gi;
+ const candidatos=[...txt.matchAll(rx)].map(m=>({w:Number(m[1].replace(",","."))*(/^k/i.test(m[2])?1000:1),pos:m.index,end:m.index+m[0].length})).filter(x=>Number.isFinite(x.w)&&x.w>=0);
+ const valores=[...new Set(candidatos.map(x=>x.w))];
+ function detectar(patron){
+ const hallados=[];
+ for(const linea of txt.split(/\n/)){if(!patron.test(linea))continue; const ms=[...linea.matchAll(/(-?\d+(?:[.,]\d+)?)\s*(k\s*w|w)\b/gi)]; if(ms.length===1)hallados.push(Number(ms[0][1].replace(",","."))*(/^k/i.test(ms[0][2])?1000:1));}
+ return hallados.length===1&&hallados[0]>=0?hallados[0]:null;
+ }
+ const s=detectar(/solar|fotovolta|\bpv\b|paneles/i), h=detectar(/consumo|carga|load|vivienda|casa/i);
+ function elegir(id,titulo,valor){const label=document.createElement("label");label.textContent=titulo;const sel=document.createElement("select");sel.add(new Option("Seleccionar valor detectado", ""));for(const v of valores)sel.add(new Option(v+" W",String(v)));if(valor!==null&&valores.includes(valor)){sel.value=String(valor);$(id).value=valor;}sel.onchange=()=>{$(id).value=sel.value;if($("solar").value&&$("consumo").value&&Number($("solar").value)>0)calcular();};$("opciones").append(label,sel);}
+ if(!valores.length){$("estado").textContent="No se detectaron valores en W o kW. Probá una captura más nítida.";return;}
+ elegir("solar","Generación detectada",s);elegir("consumo","Consumo detectado",h);
+ $("estado").textContent=s!==null&&h!==null?"Valores sugeridos. Verificá que coincidan con la captura antes de guardar.":"Elegí los valores correspondientes entre los números detectados; no hace falta escribirlos.";
+ if(s>0&&h!==null)calcular();
+ }catch(e){if(turno===revision)$("estado").textContent="No se pudo leer la imagen. Verificá la conexión a internet y volvé a intentar.";}
+ finally{if(worker)await worker.terminate().catch(()=>{});$("leer").disabled=false;}
 }
 function calcular(){
 let s=Number($("solar").value);
